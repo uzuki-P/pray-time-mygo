@@ -48,7 +48,8 @@ type app struct {
 	reminderChanged *ui.Signal[int]
 	settingsChanged *ui.Signal[int]
 	resultsChanged  *ui.Signal[int]
-	themeChanged    *ui.Signal[int]
+	systemDark      *ui.Signal[bool]
+	themeMode       *ui.Signal[store.ThemeMode]
 	checked         prayer.Time
 	checkedAt       time.Time
 	state           *store.State
@@ -109,7 +110,8 @@ func newApp(state *store.State, now func() time.Time) *app {
 		reminderChanged: ui.NewSignal(0),
 		settingsChanged: ui.NewSignal(0),
 		resultsChanged:  ui.NewSignal(0),
-		themeChanged:    ui.NewSignal(0),
+		systemDark:      ui.NewSignal(false),
+		themeMode:       ui.NewSignal(state.ThemeMode()),
 		state:           state,
 		sched:           sched,
 		rem:             prayer.NewReminder(now),
@@ -125,7 +127,7 @@ func (a *app) loadSettings() {
 	a.snoozeMinutes = float64(a.state.SnoozeMinutes())
 	a.reminderPos = a.state.ReminderAnchor().Label()
 	a.popupPos = a.state.MainAnchor().Label()
-	switch a.state.ThemeMode() {
+	switch a.themeMode.Peek() {
 	case store.ThemeLight:
 		a.themeIndex = 1
 	case store.ThemeDark:
@@ -179,12 +181,18 @@ func panelOptions(title string, w, h int, view func()) mygo.WindowOptions {
 }
 
 func (a *app) ready() {
+	a.systemDark.Set(mygo.Theme.IsDark())
 	a.buildWindows()
 	a.setupTray()
 	a.applyIcons()
 	mygo.Theme.OnUpdated(func() {
-		a.applyIcons()
-		notify(a.themeChanged)
+		// GTK can report unrelated desktop preferences during a click.
+		// Keep the controls mounted unless the actual appearance changes.
+		dark := mygo.Theme.IsDark()
+		if dark != a.systemDark.Peek() {
+			a.systemDark.Set(dark)
+			a.applyIcons()
+		}
 	})
 	mygo.Screen.OnDisplaysChanged(func() {
 		// A monitor came or went. Windows keeps a hidden window at the
@@ -377,7 +385,6 @@ func notify(change *ui.Signal[int]) { change.Set(change.Peek() + 1) }
 
 func (a *app) themed(body func(Palette)) {
 	ui.Dynamic(func() {
-		a.themeChanged.Get()
 		p := a.palette()
 		ui.Current().SetTheme(theme(p))
 		body(p)

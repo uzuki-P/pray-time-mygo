@@ -3,7 +3,6 @@ package main
 import (
 	"time"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/uzuki-P/pray-time-mygo/internal/prayer"
@@ -21,13 +20,13 @@ const (
 
 // palette is the light or dark palette the theme setting picks.
 func (a *app) palette() Palette {
-	switch a.state.ThemeMode() {
+	switch a.themeMode.Get() {
 	case store.ThemeLight:
 		return lightPalette
 	case store.ThemeDark:
 		return darkPalette
 	}
-	if mygo.Theme.IsDark() {
+	if a.systemDark.Get() {
 		return darkPalette
 	}
 	return lightPalette

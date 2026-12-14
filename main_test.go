@@ -280,8 +280,7 @@ func TestPopupFollowsClockAndPrayerBoundary(t *testing.T) {
 
 func TestSettingsSwitchAndTheme(t *testing.T) {
 	a := testApp(t, afternoon)
-	a.state.SaveThemeMode(store.ThemeDark)
-	a.loadSettings()
+	a.systemDark.Set(true)
 	a.tab = 1
 	tt := ui.NewTester(a.settingsView, settingsWidth, settingsHeight)
 	r, ok := tt.Find("Snooze due reminders")
@@ -293,7 +292,7 @@ func TestSettingsSwitchAndTheme(t *testing.T) {
 	if a.state.SnoozeEnabled() || !tt.HasText("Dismissing hides the reminder until the next prayer is due.") {
 		t.Fatalf("switch did not update: %q", tt.Texts())
 	}
-	for _, label := range []string{"General", "Light", "Dark"} {
+	for _, label := range []string{"General", "Dark", "Light", "Dark"} {
 		if err := tt.Click(label); err != nil {
 			t.Fatal(err)
 		}
@@ -308,5 +307,24 @@ func TestAppUsesSystemClock(t *testing.T) {
 	a := newApp(store.Open(t.TempDir()), nil)
 	if a.clock.Peek().IsZero() {
 		t.Fatal("missing initial time")
+	}
+}
+
+func TestDesktopPreferencesDuringClick(t *testing.T) {
+	a := testApp(t, afternoon)
+	tt := ui.NewTester(a.settingsView, settingsWidth, settingsHeight)
+	r, ok := tt.Find("General")
+	if !ok {
+		t.Fatal("missing General tab")
+	}
+	pos := ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}
+	tt.PressButton(pos, 0, 1)
+	// The desktop reported a preference update without a theme change.
+	a.systemDark.Set(a.systemDark.Peek())
+	tt.Frame()
+	tt.ReleaseButton(pos, 0)
+	tt.Frame()
+	if !tt.HasText("Popup position") {
+		t.Fatal("preference update interrupted the click")
 	}
 }

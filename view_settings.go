@@ -276,7 +276,7 @@ func (a *app) generalTab(p Palette) {
 			segmented(p, "Theme", a.themeIndex, func(i int) {
 				a.themeIndex = i
 				a.state.SaveThemeMode(themeModes[i])
-				notify(a.themeChanged)
+				a.themeMode.Set(themeModes[i])
 			}, "System", "Light", "Dark")
 		})
 		settingRow(p, "Start on login", "Opens Pray Time in the tray when you sign in.", true, func() {
