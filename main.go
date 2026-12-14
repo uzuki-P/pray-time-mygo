@@ -80,6 +80,9 @@ type app struct {
 	themeIndex    int
 	autostart     bool
 	autostartErr  string
+
+	// builtScale is the display scale the windows were made at.
+	builtScale float64
 }
 
 func newApp(state *store.State, now func() time.Time) *app {
@@ -161,6 +164,50 @@ func panelOptions(title string, w, h int, view func(*ui.Context)) mygo.WindowOpt
 }
 
 func (a *app) ready() {
+	a.buildWindows()
+	a.setupTray()
+	a.applyIcons()
+	mygo.Theme.OnUpdated(func() {
+		a.applyIcons()
+		a.invalidateAll()
+	})
+	mygo.Screen.OnDisplaysChanged(func() {
+		// A monitor came or went. Windows keeps a hidden window at the
+		// scale of the display it was made on, so going from the Ally's
+		// 125% panel to a 100% monitor left the panels' content too big
+		// for them: rebuild them at the new scale.
+		if a.scaleChanged() {
+			a.rebuildWindows()
+			return
+		}
+		// Otherwise put visible panels back on a screen.
+		if a.popup.IsVisible() {
+			a.place(a.popup, a.state.MainAnchor(), popupWidth, popupHeight)
+		}
+		if a.reminderWin.IsVisible() {
+			a.place(a.reminderWin, a.state.ReminderAnchor(), reminderWidth, reminderHeight)
+		}
+	})
+
+	a.autostart = mygo.App.OpenAtLogin()
+	if a.noTray && !mygo.App.WasOpenedAtLogin() {
+		a.showPopup()
+	}
+	a.tick()
+	go func() {
+		// Tick on second boundaries, so the countdown changes with the clock.
+		time.Sleep(time.Until(time.Now().Truncate(time.Second).Add(time.Second)))
+		t := time.NewTicker(time.Second)
+		for range t.C {
+			mygo.RunOnMain(a.tick)
+		}
+	}()
+}
+
+// buildWindows makes the popup, the reminder and the settings window, at
+// the scale of the display they open on.
+func (a *app) buildWindows() {
+	a.builtScale = primaryScale()
 	a.popup = mygo.NewWindow(panelOptions("Pray Time", popupWidth, popupHeight, a.popupView))
 	// The reminder draws its own rounded card, with a shadow, in a
 	// transparent window, so the card can move about in it.
@@ -189,45 +236,58 @@ func (a *app) ready() {
 			a.syncMenu()
 		})
 	}
-	a.popup.OnBlur(func() {
+	popup := a.popup
+	popup.OnBlur(func() {
 		// Opening settings from the popup moves the focus there: keep the popup.
-		if a.noTray || time.Now().Before(a.suppressBlur) {
+		if a.noTray || time.Now().Before(a.suppressBlur) || popup != a.popup {
 			return
 		}
-		a.popup.Hide()
+		popup.Hide()
 		a.popupHidAt = time.Now()
 		a.syncMenu()
 	})
+}
 
-	a.setupTray()
+// primaryScale is the scale of the display the panels open on.
+func primaryScale() float64 {
+	return mygo.Screen.PrimaryDisplay().ScaleFactor
+}
+
+// scaleChanged reports whether the display's scale is no longer the one
+// the windows were made at.
+func (a *app) scaleChanged() bool {
+	if a.builtScale <= 0 {
+		return false
+	}
+	s := primaryScale()
+	return s > 0 && s != a.builtScale
+}
+
+// rebuildWindows makes the windows again at the display's current scale,
+// showing again those that were showing. The new ones are made before the
+// old ones go, so the app never has no window, which would quit it.
+func (a *app) rebuildWindows() {
+	if a.popup == nil {
+		return
+	}
+	old := []*mygo.Window{a.popup, a.reminderWin, a.settingsWin}
+	popupOn, reminderOn, settingsOn := a.popup.IsVisible(), a.reminderWin.IsVisible(), a.settingsWin.IsVisible()
+	a.buildWindows()
 	a.applyIcons()
-	mygo.Theme.OnUpdated(func() {
-		a.applyIcons()
-		a.invalidateAll()
-	})
-	mygo.Screen.OnDisplaysChanged(func() {
-		// A monitor came or went: put visible panels back on a screen.
-		if a.popup.IsVisible() {
-			a.place(a.popup, a.state.MainAnchor(), popupWidth, popupHeight)
-		}
-		if a.reminderWin.IsVisible() {
-			a.place(a.reminderWin, a.state.ReminderAnchor(), reminderWidth, reminderHeight)
-		}
-	})
-
-	a.autostart = mygo.App.OpenAtLogin()
-	if a.noTray && !mygo.App.WasOpenedAtLogin() {
+	for _, w := range old {
+		w.Destroy()
+	}
+	if popupOn {
 		a.showPopup()
 	}
-	a.tick()
-	go func() {
-		// Tick on second boundaries, so the countdown changes with the clock.
-		time.Sleep(time.Until(time.Now().Truncate(time.Second).Add(time.Second)))
-		t := time.NewTicker(time.Second)
-		for range t.C {
-			mygo.RunOnMain(a.tick)
-		}
-	}()
+	if reminderOn && !popupOn {
+		a.showReminder()
+	}
+	if settingsOn {
+		a.settingsWin.Center()
+		a.settingsWin.Show()
+	}
+	a.syncMenu()
 }
 
 func (a *app) setupTray() {
@@ -235,6 +295,7 @@ func (a *app) setupTray() {
 	a.trayMenu = mygo.NewMenu([]*mygo.MenuItem{
 		a.showItem,
 		{Label: "Settings", Click: func(*mygo.MenuItem, *mygo.Window) { a.showSettings() }},
+		{Label: "Reset display scale", Click: func(*mygo.MenuItem, *mygo.Window) { a.rebuildWindows() }},
 		mygo.Separator(),
 		{Label: "Quit", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
 	})
@@ -483,6 +544,11 @@ func (a *app) showReminder() {
 // tick runs every second on the main thread: it rolls the day over,
 // refreshes the countdown, and shows or hides the due reminder.
 func (a *app) tick() {
+	// Changing the scale alone, in Windows' display settings, may not
+	// report a change of displays.
+	if a.scaleChanged() {
+		a.rebuildWindows()
+	}
 	a.sched.Tick()
 	now := a.sched.Now()
 	due, ok := prayer.LatestDue(a.sched.Today(), a.sched.CompletedSet(), now)
