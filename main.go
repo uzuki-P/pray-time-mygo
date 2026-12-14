@@ -42,10 +42,19 @@ const (
 // changed on the main thread: by the views, window and tray callbacks, and
 // tick, which the ticker goroutine runs there.
 type app struct {
-	state   *store.State
-	sched   *prayer.Schedule
-	rem     *prayer.Reminder
-	catalog *cities.Catalog
+	// Each window subscribes only to the state it displays.
+	clock           *ui.Signal[time.Time]
+	scheduleChanged *ui.Signal[int]
+	reminderChanged *ui.Signal[int]
+	settingsChanged *ui.Signal[int]
+	resultsChanged  *ui.Signal[int]
+	themeChanged    *ui.Signal[int]
+	checked         prayer.Time
+	checkedAt       time.Time
+	state           *store.State
+	sched           *prayer.Schedule
+	rem             *prayer.Reminder
+	catalog         *cities.Catalog
 
 	tray         *mygo.Tray
 	showItem     *mygo.MenuItem
@@ -95,11 +104,17 @@ func newApp(state *store.State, now func() time.Time) *app {
 	// Restore before anything can save the empty initial set.
 	sched.RestoreCompleted(state.Completed(sched.Today().Date))
 	a := &app{
-		state:   state,
-		sched:   sched,
-		rem:     prayer.NewReminder(now),
-		catalog: cities.New(state.Dir()),
-		recents: recents,
+		clock:           ui.NewSignal(sched.Now()),
+		scheduleChanged: ui.NewSignal(0),
+		reminderChanged: ui.NewSignal(0),
+		settingsChanged: ui.NewSignal(0),
+		resultsChanged:  ui.NewSignal(0),
+		themeChanged:    ui.NewSignal(0),
+		state:           state,
+		sched:           sched,
+		rem:             prayer.NewReminder(now),
+		catalog:         cities.New(state.Dir()),
+		recents:         recents,
 	}
 	a.loadSettings()
 	return a
@@ -145,7 +160,7 @@ func main() {
 
 // panelOptions are the options of the app's frameless, always-on-top
 // windows, which stay out of the taskbar as the Kotlin app's did.
-func panelOptions(title string, w, h int, view func(*ui.Context)) mygo.WindowOptions {
+func panelOptions(title string, w, h int, view func()) mygo.WindowOptions {
 	return mygo.WindowOptions{
 		Title:             title,
 		Width:             w,
@@ -169,7 +184,7 @@ func (a *app) ready() {
 	a.applyIcons()
 	mygo.Theme.OnUpdated(func() {
 		a.applyIcons()
-		a.invalidateAll()
+		notify(a.themeChanged)
 	})
 	mygo.Screen.OnDisplaysChanged(func() {
 		// A monitor came or went. Windows keeps a hidden window at the
@@ -284,6 +299,7 @@ func (a *app) rebuildWindows() {
 		a.showReminder()
 	}
 	if settingsOn {
+		notify(a.settingsChanged)
 		a.settingsWin.Center()
 		a.settingsWin.Show()
 	}
@@ -301,7 +317,7 @@ func (a *app) setupTray() {
 	})
 	tray, err := mygo.NewTray(mygo.TrayOptions{ID: "pray-time", Icon: trayIconLight, ToolTip: "Pray Time"})
 	if err != nil {
-		// Without a tray (no AppIndicator on Linux), the popup is the app:
+		// Without a tray (no session bus on Linux), the popup is the app:
 		// it shows at launch and closing it quits.
 		log.Println("tray:", err)
 		a.noTray = true
@@ -309,7 +325,7 @@ func (a *app) setupTray() {
 	}
 	a.tray = tray
 	if runtime.GOOS == "linux" {
-		// AppIndicator shows a menu on click; its first item toggles the popup.
+		// Publish the menu over D-Bus for panels that only open the menu.
 		tray.SetMenu(a.trayMenu)
 		tray.OnClick(a.togglePopup)
 	} else {
@@ -357,15 +373,17 @@ func (a *app) syncMenu() {
 	}
 }
 
-func (a *app) invalidateAll() {
-	for _, w := range []*mygo.Window{a.popup, a.reminderWin, a.settingsWin} {
-		if w != nil && w.IsVisible() {
-			w.Invalidate()
-		}
-	}
+func notify(change *ui.Signal[int]) { change.Set(change.Peek() + 1) }
+
+func (a *app) themed(body func(Palette)) {
+	ui.Dynamic(func() {
+		a.themeChanged.Get()
+		p := a.palette()
+		ui.Current().SetTheme(theme(p))
+		body(p)
+	})
 }
 
-// anchorPosition puts a w×h window at anchor inside area, margin DIPs in.
 func anchorPosition(anchor store.Anchor, area mygo.Rectangle, w, h, margin int) (int, int) {
 	x := area.X + area.Width - w - margin
 	switch anchor {
@@ -443,6 +461,7 @@ func (a *app) showSettings() {
 	a.recents = a.state.Recent()
 	a.loadSettings()
 	a.autostart = mygo.App.OpenAtLogin()
+	notify(a.settingsChanged)
 	a.settingsWin.Center()
 	a.settingsWin.Show()
 	a.settingsWin.Focus()
@@ -451,6 +470,7 @@ func (a *app) showSettings() {
 func (a *app) markPrayed(t prayer.Time, prayed bool) {
 	if a.sched.MarkPrayed(t, prayed) {
 		a.state.SaveCompleted(a.sched.Today().Date, a.sched.Completed())
+		notify(a.scheduleChanged)
 	}
 	a.tick()
 }
@@ -461,6 +481,8 @@ func (a *app) selectRegion(r prayer.Region) {
 	a.state.SaveRegion(r)
 	a.state.SaveCompleted(a.sched.Today().Date, a.sched.Completed())
 	a.recents = a.state.Recent()
+	notify(a.settingsChanged)
+	notify(a.scheduleChanged)
 	a.tick()
 }
 
@@ -481,9 +503,7 @@ func (a *app) startAnimation(o outcome) {
 		return
 	}
 	a.anim, a.animStart = o, time.Time{}
-	if a.reminderWin != nil {
-		a.reminderWin.Invalidate()
-	}
+	notify(a.reminderChanged)
 }
 
 // finishAnimation does what the card's sequence was for, and hides it.
@@ -493,6 +513,7 @@ func (a *app) finishAnimation() {
 	if a.reminderWin != nil {
 		a.reminderWin.Hide()
 	}
+	notify(a.reminderChanged)
 	if test {
 		return
 	}
@@ -535,6 +556,7 @@ func (a *app) showTestReminder() {
 }
 
 func (a *app) showReminder() {
+	notify(a.reminderChanged)
 	a.place(a.reminderWin, a.state.ReminderAnchor(), reminderWidth, reminderHeight)
 	// Shown without taking the keyboard from what the user is doing.
 	a.reminderWin.ShowInactive()
@@ -549,6 +571,7 @@ func (a *app) tick() {
 	if a.scaleChanged() {
 		a.rebuildWindows()
 	}
+	previous := a.reminderPrayer()
 	a.sched.Tick()
 	now := a.sched.Now()
 	due, ok := prayer.LatestDue(a.sched.Today(), a.sched.CompletedSet(), now)
@@ -565,5 +588,8 @@ func (a *app) tick() {
 			}
 		}
 	}
-	a.invalidateAll()
+	if previous != a.reminderPrayer() {
+		notify(a.reminderChanged)
+	}
+	a.clock.Set(now)
 }

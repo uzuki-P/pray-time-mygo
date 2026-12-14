@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/uzuki-P/pray-time-mygo/internal/cities"
 	"github.com/uzuki-P/pray-time-mygo/internal/prayer"
@@ -45,86 +46,91 @@ func coordinates(r prayer.Region) string {
 	return f(r.Latitude, 'N', 'S') + " " + f(r.Longitude, 'E', 'W') + " · " + r.TimezoneID
 }
 
-func (a *app) settingsView(c *ui.Context) {
-	p := a.palette()
-	c.SetTheme(theme(p))
-	if c.Shortcut(0, ui.KeyEscape) && a.settingsWin != nil {
-		a.settingsWin.Hide()
-	}
-	a.settingsBody(c, p)
+func (a *app) settingsView() {
+	ui.Shortcut(0, ui.KeyEscape, func() { a.settingsWin.Hide() })
+	a.themed(a.settingsBody)
 }
 
-func (a *app) settingsBody(c *ui.Context, p Palette) {
-	ui.Column(c).Fill().Background(p.Surface).Padding(12, 12, 16, 18).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).DragWindow().Padding(0, 0, 0, 0).Children(func() {
-			display(c, "Settings", 22, 700).TextColor(p.OnSurface).Grow(1)
-			if closeButton(c, p, "Close settings") && a.settingsWin != nil {
-				a.settingsWin.Hide()
-			}
+func (a *app) settingsBody(p Palette) {
+	ui.Dynamic(func() {
+		a.settingsChanged.Get()
+		a.settingsPanel(p)
+	})
+}
+
+func (a *app) settingsPanel(p Palette) {
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(p.Surface), style.Padding(12, 12, 16, 18)).Children(func() {
+		ui.Row().Style(style.Align(style.Center), style.Padding(0, 0, 0, 0)).DragWindow().Children(func() {
+			display("Settings", 22, 700).Style(style.TextColor(p.OnSurface), style.Grow(1))
+			closeButton(p, "Close settings").OnClick(func() { a.settingsWin.Hide() })
 		})
-		ui.Box(c).Height(8)
-		segmented(c, p, "Settings section", &a.tab, "Region", "Reminders", "General").track.Margin(0, 6, 0, 0)
-		ui.Box(c).Height(16)
-		ui.Column(c).Grow(1).Margin(0, 6, 0, 0).Children(func() {
+		ui.Box().Style(style.Height(8))
+		segmented(p, "Settings section", a.tab, func(i int) { a.tab = i; notify(a.settingsChanged) }, "Region", "Reminders", "General").Style(style.Margin(0, 6, 0, 0))
+		ui.Box().Style(style.Height(16))
+		ui.Column().Style(style.Grow(1), style.Margin(0, 6, 0, 0)).Children(func() {
 			switch a.tab {
 			case 1:
-				a.remindersTab(c, p)
+				a.remindersTab(p)
 			case 2:
-				a.generalTab(c, p)
+				a.generalTab(p)
 			default:
-				a.regionTab(c, p)
+				a.regionTab(p)
 			}
 		})
 	})
 }
 
-func (a *app) regionTab(c *ui.Context, p Palette) {
+func (a *app) regionTab(p Palette) {
 	selected := a.sched.Region()
-	ui.Column(c).Radius(12).Background(p.Raised).Padding(10, 14).Gap(1).Children(func() {
-		body(c, "Prayer times are calculated for", 11, 400).TextColor(p.Muted())
-		body(c, selected.Name, 16, 600).TextColor(p.OnSurface)
-		body(c, selected.Subtitle(), 12, 400).TextColor(p.Muted())
-		figures(c, coordinates(selected), 11, 400).TextColor(p.Faint())
+	ui.Column().Style(style.Radius(12), style.Background(p.Raised), style.Padding(10, 14), style.Gap(1)).Children(func() {
+		body("Prayer times are calculated for", 11, 400).Style(style.TextColor(p.Muted()))
+		body(selected.Name, 16, 600).Style(style.TextColor(p.OnSurface))
+		body(selected.Subtitle(), 12, 400).Style(style.TextColor(p.Muted()))
+		figures(coordinates(selected), 11, 400).Style(style.TextColor(p.Faint()))
 	})
-	ui.Box(c).Height(12)
-	if ui.SearchField(c, &a.query).Placeholder("Search for a city or district").Label("Search regions").Changed() {
+	ui.Box().Style(style.Height(12))
+	query := ui.NewSignal(a.query)
+	ui.SearchField(query).Placeholder("Search for a city or district").Label("Search regions").OnChange(func() {
+		a.query = query.Peek()
 		a.search(a.query)
-	}
-	ui.Box(c).Height(6)
-
-	q := strings.TrimSpace(a.query)
-	ui.Scroll(c.Key("regions")).Grow(1).Children(func() {
-		if q == "" {
-			if len(a.recents) > 0 {
-				groupLabel(c, p, "Recent")
-				a.regionRows(c, "recent", p, a.recents, selected)
+	})
+	ui.Box().Style(style.Height(6))
+	ui.ScrollView().Key("regions").Style(style.Grow(1)).Children(func() {
+		ui.Dynamic(func() {
+			a.resultsChanged.Get()
+			q := strings.TrimSpace(query.Get())
+			if q == "" {
+				if len(a.recents) > 0 {
+					groupLabel(p, "Recent")
+					a.regionRows("recent", p, a.recents, selected)
+				}
+				groupLabel(p, "Suggested")
+				a.regionRows("suggested", p, prayer.BuiltInRegions, selected)
+				return
 			}
-			groupLabel(c, p, "Suggested")
-			a.regionRows(c, "suggested", p, prayer.BuiltInRegions, selected)
-			return
-		}
-		local := a.localMatches(q)
-		done := a.resultsFor == q
-		merged := local
-		if done {
-			for _, r := range a.results {
-				if !containsPlace(local, r) {
-					merged = append(merged, r)
+			local := a.localMatches(q)
+			done := a.resultsFor == q
+			merged := local
+			if done {
+				for _, r := range a.results {
+					if !containsPlace(local, r) {
+						merged = append(merged, r)
+					}
 				}
 			}
-		}
-		if done && len(merged) == 0 {
-			msg := fmt.Sprintf("Nothing matches \"%s\". Try a city, district, or kelurahan name.", q)
-			if a.searchErr != "" {
-				msg = "The world list is unavailable: " + a.searchErr
+			if done && len(merged) == 0 {
+				msg := fmt.Sprintf("Nothing matches \"%s\". Try a city, district, or kelurahan name.", q)
+				if a.searchErr != "" {
+					msg = "The world list is unavailable: " + a.searchErr
+				}
+				body(msg, 12, 400).Style(style.TextColor(p.Muted()), style.Padding(12, 10))
+				return
 			}
-			body(c, msg, 12, 400).TextColor(p.Muted()).Padding(12, 10)
-			return
-		}
-		a.regionRows(c, "results", p, merged, selected)
-		if !done {
-			groupLabel(c, p, "Searching the world list…")
-		}
+			a.regionRows("results", p, merged, selected)
+			if !done {
+				groupLabel(p, "Searching the world list…")
+			}
+		})
 	})
 }
 
@@ -164,7 +170,6 @@ func (a *app) search(q string) {
 		a.results, a.resultsFor, a.searchErr = nil, "", ""
 		return
 	}
-	win := a.settingsWin
 	go func() {
 		time.Sleep(250 * time.Millisecond)
 		if a.searchGen.Load() != gen {
@@ -181,121 +186,123 @@ func (a *app) search(q string) {
 			if err != nil {
 				a.searchErr = err.Error()
 			}
+			notify(a.resultsChanged)
 		}
-		if win != nil {
-			win.Update(apply)
-		} else {
-			mygo.RunOnMain(apply)
-		}
+		mygo.RunOnMain(apply)
 	}()
 }
 
-func groupLabel(c *ui.Context, p Palette, s string) {
-	body(c, strings.ToUpper(s), 10, 700).TextColor(p.Faint()).LetterSpacing(0.8).Padding(12, 10, 4, 10)
+func groupLabel(p Palette, s string) {
+	body(strings.ToUpper(s), 10, 700).Style(style.TextColor(p.Faint()), style.LetterSpacing(0.8), style.Padding(12, 10, 4, 10))
 }
 
-func (a *app) regionRows(c *ui.Context, group string, p Palette, list []prayer.Region, selected prayer.Region) {
+func (a *app) regionRows(group string, p Palette, list []prayer.Region, selected prayer.Region) {
 	for i, r := range list {
-		cc := c.Key(group + ":" + strconv.Itoa(i))
 		isSelected := r.SamePlace(selected)
-		row := ui.Row(cc).Padding(7, 10).Radius(10).Gap(10).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(r.DisplayName())
+		row := ui.Row().Key(group+":"+strconv.Itoa(i)).Style(style.Padding(7, 10), style.Radius(10), style.Gap(10), style.Align(style.Center), style.Cursor(style.CursorPointer)).Label(r.DisplayName())
 		if isSelected {
-			row.Background(p.Accent.Alpha(0.14))
-		} else if row.Hovered() {
-			row.Background(p.OnSurface.Alpha(0.05))
+			row.Style(style.Background(p.Accent.Alpha(0.14)))
+		} else {
+			row.Style(style.Hover(style.Background(p.OnSurface.Alpha(0.05))))
 		}
 		row.Children(func() {
-			ui.Column(cc).Grow(1).Shrink(1).Children(func() {
+			ui.Column().Style(style.Grow(1), style.Shrink(1)).Children(func() {
 				color := p.OnSurface
 				if isSelected {
 					color = p.Accent
 				}
-				body(cc, r.Name, 13, 600).TextColor(color).SingleLine()
-				body(cc, r.Subtitle(), 11, 400).TextColor(p.Muted()).SingleLine()
+				body(r.Name, 13, 600).Style(style.TextColor(color), style.SingleLine(true))
+				body(r.Subtitle(), 11, 400).Style(style.TextColor(p.Muted()), style.SingleLine(true))
 			})
 			if isSelected {
-				body(cc, "✓", 14, 700).TextColor(p.Accent)
+				body("✓", 14, 700).Style(style.TextColor(p.Accent))
 			}
 		})
-		if row.Clicked() {
+		row.OnClick(func() {
 			a.selectRegion(r)
-		}
+		})
 	}
 }
 
 // settingRow is a title and description with a control at the end.
-func settingRow(c *ui.Context, p Palette, title, description string, enabled bool, control func()) {
-	ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-		ui.Column(c).Grow(1).Shrink(1).Gap(2).Children(func() {
+func settingRow(p Palette, title, description string, enabled bool, control func()) {
+	ui.Row().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
+		ui.Column().Style(style.Grow(1), style.Shrink(1), style.Gap(2)).Children(func() {
 			color := p.OnSurface
 			if !enabled {
 				color = p.Faint()
 			}
-			body(c, title, 13, 600).TextColor(color)
+			body(title, 13, 600).Style(style.TextColor(color))
 			if description != "" {
-				body(c, description, 11, 400).TextColor(p.Muted())
+				body(description, 11, 400).Style(style.TextColor(p.Muted()))
 			}
 		})
 		control()
 	})
 }
 
-func (a *app) remindersTab(c *ui.Context, p Palette) {
-	ui.Scroll(c.Key("reminders")).Grow(1).Gap(18).Children(func() {
+func (a *app) remindersTab(p Palette) {
+	ui.ScrollView().Key("reminders").Style(style.Grow(1), style.Gap(18)).Children(func() {
 		desc := "Dismissing hides the reminder until the next prayer is due."
 		if a.snoozeOn {
 			desc = "Snoozing hides the reminder, and it returns while the prayer is still not marked as prayed."
 		}
-		settingRow(c, p, "Snooze due reminders", desc, true, func() {
-			if ui.Switch(c, &a.snoozeOn).Label("Snooze due reminders").Cursor(ui.CursorPointer).Changed() {
+		settingRow(p, "Snooze due reminders", desc, true, func() {
+			on := ui.NewSignal(a.snoozeOn)
+			ui.Switch(on, "").Label("Snooze due reminders").Style(style.Cursor(style.CursorPointer)).OnChange(func() {
+				a.snoozeOn = on.Peek()
 				a.state.SaveSnoozeEnabled(a.snoozeOn)
-			}
+				notify(a.settingsChanged)
+				notify(a.reminderChanged)
+			})
 		})
-		settingRow(c, p, "Snooze for", "", a.snoozeOn, func() {
-			if a.minutesStepper(c, p, a.snoozeOn) {
-				a.state.SaveSnoozeMinutes(int(a.snoozeMinutes))
-				a.snoozeMinutes = float64(a.state.SnoozeMinutes())
-			}
+		settingRow(p, "Snooze for", "", a.snoozeOn, func() { a.minutesStepper(p, a.snoozeOn) })
+		settingRow(p, "Reminder position", "Where due reminders appear.", true, func() {
+			pos := ui.NewSignal(a.reminderPos)
+			ui.Select(pos, anchorLabels()).Label("Reminder position").Style(style.Width(150), style.Cursor(style.CursorPointer)).OnChange(func() {
+				a.reminderPos = pos.Peek()
+				a.state.SaveReminderAnchor(anchorFromLabel(pos.Peek()))
+			})
 		})
-		settingRow(c, p, "Reminder position", "Where due reminders appear.", true, func() {
-			if ui.Select(c, &a.reminderPos, anchorLabels()).Label("Reminder position").Width(150).Cursor(ui.CursorPointer).Changed() {
-				a.state.SaveReminderAnchor(anchorFromLabel(a.reminderPos))
-			}
-		})
-		if ui.Button(c, "Show a test reminder").Cursor(ui.CursorPointer).Clicked() {
+		ui.Button("Show a test reminder").Style(style.Cursor(style.CursorPointer)).OnClick(func() {
 			a.showTestReminder()
-		}
+		})
 	})
 }
 
-func (a *app) generalTab(c *ui.Context, p Palette) {
-	ui.Scroll(c.Key("general")).Grow(1).Gap(18).Children(func() {
-		settingRow(c, p, "Theme", "", true, func() {
-			if segmented(c, p, "Theme", &a.themeIndex, "System", "Light", "Dark").changed {
-				a.state.SaveThemeMode(themeModes[a.themeIndex])
-				a.applyIcons()
-				a.invalidateAll()
-			}
+func (a *app) generalTab(p Palette) {
+	ui.ScrollView().Key("general").Style(style.Grow(1), style.Gap(18)).Children(func() {
+		settingRow(p, "Theme", "", true, func() {
+			segmented(p, "Theme", a.themeIndex, func(i int) {
+				a.themeIndex = i
+				a.state.SaveThemeMode(themeModes[i])
+				notify(a.themeChanged)
+			}, "System", "Light", "Dark")
 		})
-		settingRow(c, p, "Start on login", "Opens Pray Time in the tray when you sign in.", true, func() {
-			if ui.Switch(c, &a.autostart).Label("Start on login").Cursor(ui.CursorPointer).Changed() {
+		settingRow(p, "Start on login", "Opens Pray Time in the tray when you sign in.", true, func() {
+			on := ui.NewSignal(a.autostart)
+			ui.Switch(on, "").Label("Start on login").Style(style.Cursor(style.CursorPointer)).OnChange(func() {
+				a.autostart = on.Peek()
 				a.autostartErr = ""
 				if err := mygo.App.SetOpenAtLogin(a.autostart); err != nil {
 					a.autostartErr = err.Error()
 				}
 				a.autostart = mygo.App.OpenAtLogin()
-			}
+				notify(a.settingsChanged)
+			})
 		})
 		if a.autostartErr != "" {
-			body(c, a.autostartErr, 11, 400).TextColor(p.Due)
+			body(a.autostartErr, 11, 400).Style(style.TextColor(p.Due))
 		}
-		settingRow(c, p, "Popup position", "Where the prayer times popup opens.", true, func() {
-			if ui.Select(c, &a.popupPos, anchorLabels()).Label("Popup position").Width(150).Cursor(ui.CursorPointer).Changed() {
-				a.state.SaveMainAnchor(anchorFromLabel(a.popupPos))
-			}
+		settingRow(p, "Popup position", "Where the prayer times popup opens.", true, func() {
+			pos := ui.NewSignal(a.popupPos)
+			ui.Select(pos, anchorLabels()).Label("Popup position").Style(style.Width(150), style.Cursor(style.CursorPointer)).OnChange(func() {
+				a.popupPos = pos.Peek()
+				a.state.SaveMainAnchor(anchorFromLabel(pos.Peek()))
+			})
 		})
-		ui.Spacer(c)
-		figures(c, "Pray Time "+appVersion(), 11, 400).TextColor(p.Faint())
+		ui.Spacer()
+		figures("Pray Time "+appVersion(), 11, 400).Style(style.TextColor(p.Faint()))
 	})
 }
 
@@ -310,82 +317,80 @@ func appVersion() string {
 
 // closeButton is a round ✕ drawn with lines, so it sits centered in its
 // circle whatever fonts the system has.
-func closeButton(c *ui.Context, p Palette, label string) bool {
-	b := ui.Box(c).Size(28, 28).Radius(14).Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Label(label)
+func closeButton(p Palette, label string) ui.Element {
+	b := ui.Box().Style(style.Width(28), style.Height(28), style.Radius(14), style.Cursor(style.CursorPointer)).Role(ui.RoleButton).Focusable().Label(label)
 	color := p.Muted()
-	if b.Hovered() {
-		b.Background(p.OnSurface.Alpha(0.08))
-		color = p.OnSurface
-	}
+	b.Style(style.Hover(style.Background(p.OnSurface.Alpha(0.08))))
+	b.OnHover(func(in bool) {
+		color = p.Muted()
+		if in {
+			color = p.OnSurface
+		}
+		b.Repaint()
+	})
 	b.Draw(func(pt *ui.Painter, r ui.Rect) {
 		cx, cy, h := r.X+r.W/2, r.Y+r.H/2, float32(4.5)
 		pt.StrokePolyline([][2]float32{{cx - h, cy - h}, {cx + h, cy + h}}, 1.6, color)
 		pt.StrokePolyline([][2]float32{{cx + h, cy - h}, {cx - h, cy + h}}, 1.6, color)
 	})
-	return b.Clicked()
-}
-
-type segmentedResult struct {
-	track   ui.Element
-	changed bool
+	return b
 }
 
 // segmented is the Kotlin app's segmented control, built on
 // ui.SegmentedBase so that each segment shows the pointer: the stock
 // control's segments set the arrow, over any cursor given to the whole.
-func segmented(c *ui.Context, p Palette, label string, selected *int, labels ...string) segmentedResult {
-	before := *selected
-	seg := ui.SegmentedBase(c, selected, len(labels))
-	seg.Track.Label(label).Padding(3).Radius(10).Background(p.Raised).Gap(2).Children(func() {
-		for i, l := range labels {
-			s := seg.Segment(i).Padding(5, 12).Radius(8).Label(l).Cursor(ui.CursorPointer)
-			chosen := i == *selected
-			weight, color := 500, p.Muted()
-			if chosen {
-				s.Background(p.Surface)
-				weight, color = 600, p.OnSurface
-			} else if s.Hovered() {
-				s.Background(p.OnSurface.Alpha(0.05))
-			}
-			s.Children(func() { body(c, l, 12, weight).TextColor(color) })
+func segmented(p Palette, label string, selected int, change func(int), labels ...string) ui.Element {
+	index := ui.NewSignal(selected)
+	seg := ui.SegmentedBase(index)
+	ui.Watch(index.Get, func(i, prev int) {
+		if i != selected {
+			change(i)
 		}
 	})
-	return segmentedResult{seg.Track, *selected != before}
+	seg.Group.Label(label).Style(style.Padding(3), style.Radius(10), style.Background(p.Raised), style.Gap(2)).Children(func() {
+		for i, l := range labels {
+			s := seg.Segment().Style(style.Padding(5, 12), style.Radius(8), style.Cursor(style.CursorPointer)).Label(l)
+			chosen := i == selected
+			weight, color := 500, p.Muted()
+			if chosen {
+				s.Style(style.Background(p.Surface))
+				weight, color = 600, p.OnSurface
+			} else {
+				s.Style(style.Hover(style.Background(p.OnSurface.Alpha(0.05))))
+			}
+			s.Children(func() {
+				body(l, 12, weight).Style(style.TextColor(color))
+			})
+		}
+	})
+	return seg.Group
 }
 
-// minutesStepper is the snooze length with − and + buttons, as the Kotlin
-// app showed it; it reports a change, already saved.
-func (a *app) minutesStepper(c *ui.Context, p Palette, enabled bool) bool {
-	changed := false
-	ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-		if stepButton(c, p, "Fewer snooze minutes", false, enabled && a.snoozeMinutes > store.MinReminderMinutes) {
-			a.snoozeMinutes--
-			changed = true
-		}
+func (a *app) minutesStepper(p Palette, enabled bool) {
+	adjust := func(delta int) {
+		a.state.SaveSnoozeMinutes(int(a.snoozeMinutes) + delta)
+		a.snoozeMinutes = float64(a.state.SnoozeMinutes())
+		notify(a.settingsChanged)
+		notify(a.reminderChanged)
+	}
+	ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+		stepButton(p, "Fewer snooze minutes", false, enabled && a.snoozeMinutes > store.MinReminderMinutes).OnClick(func() { adjust(-1) })
 		color := p.OnSurface
 		if !enabled {
 			color = p.Faint()
 		}
-		figures(c, fmt.Sprintf("%d min", int(a.snoozeMinutes)), 13, 600).TextColor(color).
-			MinWidth(50).TextAlign(ui.Center)
-		if stepButton(c, p, "More snooze minutes", true, enabled && a.snoozeMinutes < store.MaxReminderMinutes) {
-			a.snoozeMinutes++
-			changed = true
-		}
+		figures(fmt.Sprintf("%d min", int(a.snoozeMinutes)), 13, 600).Style(style.TextColor(color), style.MinWidth(50), style.TextAlign(style.Center))
+		stepButton(p, "More snooze minutes", true, enabled && a.snoozeMinutes < store.MaxReminderMinutes).OnClick(func() { adjust(1) })
 	})
-	return changed
 }
 
-func stepButton(c *ui.Context, p Palette, label string, plus, enabled bool) bool {
-	b := ui.Box(c).Size(26, 26).Radius(13).Background(p.Raised).Role(ui.RoleButton).Focusable().
+func stepButton(p Palette, label string, plus, enabled bool) ui.Element {
+	b := ui.Box().Style(style.Width(26), style.Height(26), style.Radius(13), style.Background(p.Raised)).Role(ui.RoleButton).Focusable().
 		Label(label).Disabled(!enabled)
 	if enabled {
-		b.Cursor(ui.CursorPointer)
-		if b.Hovered() {
-			b.Background(p.Raised.Mix(p.OnSurface, 0.1))
-		}
+		b.Style(style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Raised.Mix(p.OnSurface, 0.1))))
 	} else {
-		b.Opacity(0.4)
+		b.Style(ui.LiveOpacity(0.4))
 	}
 	color := p.OnSurface
 	b.Draw(func(pt *ui.Painter, r ui.Rect) {
@@ -395,5 +400,5 @@ func stepButton(c *ui.Context, p Palette, label string, plus, enabled bool) bool
 			pt.Line(cx, cy-h, cx, cy+h, 1.6, color)
 		}
 	})
-	return enabled && b.Clicked()
+	return b
 }

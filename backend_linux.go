@@ -8,7 +8,7 @@ import (
 // preferX11OnWayland runs the app through XWayland on Wayland sessions.
 // Wayland compositors ignore the positions apps give their windows and
 // their keep-above hint (MyGo uses the layer shell for that only where
-// libgtk-layer-shell is installed), so the popup and the reminder could not
+// gtk4-layer-shell is installed), so the popup and the reminder could not
 // open at their chosen corner or stay above other windows. Under XWayland
 // both work, as they did for the Kotlin app, which AWT ran there.
 // PRAYTIME_WAYLAND=1 keeps native Wayland; a GDK_BACKEND set by the user is

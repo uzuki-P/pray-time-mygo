@@ -42,10 +42,11 @@ func snapshot(t *testing.T, tt *ui.Tester, name string) {
 	}
 }
 
-func view(a *app, p Palette, fn func(*ui.Context, Palette)) func(*ui.Context) {
-	return func(c *ui.Context) {
+func view(a *app, p Palette, fn func(Palette)) func() {
+	return func() {
+		c := ui.Current()
 		c.SetTheme(theme(p))
-		fn(c, p)
+		fn(p)
 	}
 }
 
@@ -101,6 +102,7 @@ func TestReminderShowsDuePrayer(t *testing.T) {
 	}
 	snapshot(t, tt, "reminder-dark")
 	a.state.SaveSnoozeEnabled(false)
+	notify(a.reminderChanged)
 	tt.Frame()
 	if !tt.HasText("Dismiss") {
 		t.Errorf("no Dismiss in %q", tt.Texts())
@@ -205,24 +207,30 @@ func TestSettingsSearchAndSelectRegion(t *testing.T) {
 	a.query = "tokyo"
 	a.results = []prayer.Region{{Name: "Tokyo", AdminName: "Tokyo", Country: "Japan", Latitude: 35.6895, Longitude: 139.6917, TimezoneID: "Asia/Tokyo"}}
 	a.resultsFor = "tokyo"
+	notify(a.settingsChanged)
 	tt.Frame()
 	if !tt.HasText("Tokyo") {
 		t.Errorf("no Tokyo in %q", tt.Texts())
 	}
 	a.results, a.resultsFor, a.query = nil, "zzzz", "zzzz"
+	notify(a.settingsChanged)
 	tt.Frame()
 	if !tt.HasText(`Nothing matches "zzzz". Try a city, district, or kelurahan name.`) {
 		t.Errorf("texts %q", tt.Texts())
 	}
 
 	a.query = ""
-	a.tab = 1
+	if err := tt.Click("Reminders"); err != nil {
+		t.Fatal(err)
+	}
 	tt.Frame()
 	snapshot(t, tt, "settings-reminders")
 	if !tt.HasText("Snooze due reminders") || !tt.HasText("10 min") {
 		t.Errorf("texts %q", tt.Texts())
 	}
-	a.tab = 2
+	if err := tt.Click("General"); err != nil {
+		t.Fatal(err)
+	}
 	tt.Frame()
 	snapshot(t, tt, "settings-general")
 	if !tt.HasText("Start on login") || !tt.HasText("Popup position") {
@@ -243,5 +251,62 @@ func TestAnchorPosition(t *testing.T) {
 		if x != want[0] || y != want[1] {
 			t.Errorf("%s: %d,%d want %v", anchor, x, y, want)
 		}
+	}
+}
+
+func TestPopupFollowsClockAndPrayerBoundary(t *testing.T) {
+	now := afternoon
+	a := newApp(store.Open(t.TempDir()), func() time.Time { return now })
+	tt := ui.NewTester(view(a, darkPalette, a.popupBody), popupWidth, popupHeight)
+	next := a.sched.Countdown().Next
+	for _, at := range []time.Time{now.Add(time.Second), next.Instant, next.Instant.Add(12 * time.Hour)} {
+		now = at
+		a.tick()
+		tt.Frame()
+		cd := a.sched.Countdown()
+		if !tt.HasText("in "+prayer.CompactRemaining(cd.Remaining)) || !tt.HasText(cd.Next.Name) {
+			t.Fatalf("stale countdown at %v: %q", at, tt.Texts())
+		}
+		if at == next.Instant {
+			if err := tt.Click("Mark " + next.Name + " as prayed"); err != nil {
+				t.Fatal(err)
+			}
+			if !a.sched.IsCompleted(next) {
+				t.Fatal("newly due prayer is disabled")
+			}
+		}
+	}
+}
+
+func TestSettingsSwitchAndTheme(t *testing.T) {
+	a := testApp(t, afternoon)
+	a.state.SaveThemeMode(store.ThemeDark)
+	a.loadSettings()
+	a.tab = 1
+	tt := ui.NewTester(a.settingsView, settingsWidth, settingsHeight)
+	r, ok := tt.Find("Snooze due reminders")
+	if !ok {
+		t.Fatal("missing snooze setting")
+	}
+	tt.ClickAt(ui.Point{X: 344, Y: r.Y + r.H/2 + 8})
+	tt.Frame()
+	if a.state.SnoozeEnabled() || !tt.HasText("Dismissing hides the reminder until the next prayer is due.") {
+		t.Fatalf("switch did not update: %q", tt.Texts())
+	}
+	for _, label := range []string{"General", "Light", "Dark"} {
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	if a.state.ThemeMode() != store.ThemeDark {
+		t.Fatal("theme was not persisted")
+	}
+}
+
+func TestAppUsesSystemClock(t *testing.T) {
+	a := newApp(store.Open(t.TempDir()), nil)
+	if a.clock.Peek().IsZero() {
+		t.Fatal("missing initial time")
 	}
 }

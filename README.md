@@ -43,11 +43,10 @@ interface, with no JVM, webview or JavaScript.
 
 | Kotlin app | This port | Why |
 |---|---|---|
-| Linux tray: hand-rolled StatusNotifierItem with `ItemIsMenu=false`, so a left click toggles the popup | Linux tray uses AppIndicator: a click opens the menu, whose first item shows or hides the popup | MyGo's Linux tray is AppIndicator (`libayatana-appindicator3`), which always shows its menu on click and reports activation only on some desktops |
 | Custom-drawn right-click menu window | The system tray menu (Windows: right-click; Linux: any click) | MyGo's native tray menu replaces the hand-drawn one |
 | Settings: an undecorated window kept above others, closed when it loses focus | Settings: a frameless window in the taskbar that stays open until closed (✕ or Escape) | Its drop-downs open their own popup surface, which would take the focus and close it |
 | Transparent, rounded windows with drop shadows | The reminder is the same: a rounded card with a shadow in a transparent window. The popup and settings are frameless windows, rounded on Windows 11 and square on Linux | Only the reminder needs room around it (its animations move the card); a transparent window needs a compositor on Linux |
-| Wayland: AWT runs on XWayland | On a Wayland session the app restarts itself with `GDK_BACKEND=x11` (XWayland) | Wayland ignores window positions and keep-above; the corner anchors and the always-on-top reminder need X11, or `libgtk-layer-shell`. `PRAYTIME_WAYLAND=1` keeps native Wayland |
+| Wayland: AWT runs on XWayland | On a Wayland session the app restarts itself with `GDK_BACKEND=x11` (XWayland) | Wayland ignores window positions and keep-above; the corner anchors and the always-on-top reminder need X11, or `gtk4-layer-shell`. `PRAYTIME_WAYLAND=1` keeps native Wayland |
 | Display-change recovery for Compose's rendering | Panels are placed again whenever the displays change | MyGo has no stalled-renderer problem to recover from |
 | Start on login: XDG autostart file / HKCU Run key, written by the app | `App.SetOpenAtLogin` | MyGo manages its own XDG autostart entry (Linux) and HKCU Run entry (Windows); turn the Kotlin app's off if both are installed |
 | AppImage in `~/apps` | `install.sh` installs into `~/.local` (app, `pray-time` command, menu entry); `.deb`, `.rpm` and a PKGBUILD are built too | MyGo packages Linux apps as a tarball with install.sh and as native packages, not AppImage |
@@ -55,7 +54,7 @@ interface, with no JVM, webview or JavaScript.
 ## Requirements
 
 - Go 1.27 or newer (mise: `mise use -g go@latest`).
-- Linux at run time: GTK 3 and `libayatana-appindicator3` for the tray.
+- Linux at run time: GTK 4.14 or newer and a StatusNotifierItem-compatible tray. A primary click toggles the popup on panels that support activation. The tray menu also provides Show/Hide.
   Without the tray library, the popup opens at launch and closing it quits.
 - Windows 10 or 11: nothing extra (Direct3D 11).
 - Windows installer builds: NSIS (`makensis`), which CI installs.

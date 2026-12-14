@@ -3,6 +3,7 @@ package main
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -11,9 +12,9 @@ func TestClickableControlsShowPointer(t *testing.T) {
 	a, _ := dueReminder(t)
 	check := func(tt *ui.Tester, name string, x, y float32) {
 		t.Helper()
-		tt.Move(x, y)
+		tt.MoveTo(ui.Point{X: x, Y: y})
 		tt.Frame()
-		if tt.Cursor() != ui.CursorPointer {
+		if tt.Cursor() != s.CursorPointer {
 			t.Errorf("%s at %v,%v: cursor %v", name, x, y, tt.Cursor())
 		}
 	}
@@ -47,12 +48,16 @@ func TestClickableControlsShowPointer(t *testing.T) {
 
 	settings := ui.NewTester(view(a, darkPalette, a.settingsBody), settingsWidth, settingsHeight)
 	named(settings, "Region", "Reminders", "General", "Close settings", "Medan Labuhan, Medan, Indonesia")
-	a.tab = 1
+	if err := settings.Click("Reminders"); err != nil {
+		t.Fatal(err)
+	}
 	settings.Frame()
 	named(settings, "Fewer snooze minutes", "More snooze minutes", "Show a test reminder")
 	endOfRow(settings, "Snooze due reminders", 344, 8)
 	endOfRow(settings, "Reminder position", 290, 6)
-	a.tab = 2
+	if err := settings.Click("General"); err != nil {
+		t.Fatal(err)
+	}
 	settings.Frame()
 	named(settings, "System", "Light", "Dark")
 	endOfRow(settings, "Start on login", 344, 8)

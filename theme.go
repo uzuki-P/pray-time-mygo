@@ -4,6 +4,7 @@ import (
 	"embed"
 	"log"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -52,47 +53,47 @@ func registerFonts() {
 // coral marks a due prayer, teal a completed one.
 type Palette struct {
 	Dark                       bool
-	Surface, Raised, OnSurface ui.Color
-	Accent, OnAccent           ui.Color
-	Due, Prayed, OnPrayed      ui.Color
+	Surface, Raised, OnSurface s.Color
+	Accent, OnAccent           s.Color
+	Due, Prayed, OnPrayed      s.Color
 }
 
-func (p Palette) Muted() ui.Color   { return p.OnSurface.Alpha(0.62) }
-func (p Palette) Faint() ui.Color   { return p.OnSurface.Alpha(0.38) }
-func (p Palette) Divider() ui.Color { return p.OnSurface.Alpha(0.09) }
+func (p Palette) Muted() s.Color   { return p.OnSurface.Alpha(0.62) }
+func (p Palette) Faint() s.Color   { return p.OnSurface.Alpha(0.38) }
+func (p Palette) Divider() s.Color { return p.OnSurface.Alpha(0.09) }
 
 var darkPalette = Palette{
 	Dark:      true,
-	Surface:   ui.Hex("#111B2B"),
-	Raised:    ui.Hex("#1B2739"),
-	OnSurface: ui.Hex("#E8EDF4"),
-	Accent:    ui.Hex("#E6B35A"),
-	OnAccent:  ui.Hex("#1F1606"),
-	Due:       ui.Hex("#F08A6C"),
-	Prayed:    ui.Hex("#5CC4A6"),
-	OnPrayed:  ui.Hex("#07261D"),
+	Surface:   s.Hex("#111B2B"),
+	Raised:    s.Hex("#1B2739"),
+	OnSurface: s.Hex("#E8EDF4"),
+	Accent:    s.Hex("#E6B35A"),
+	OnAccent:  s.Hex("#1F1606"),
+	Due:       s.Hex("#F08A6C"),
+	Prayed:    s.Hex("#5CC4A6"),
+	OnPrayed:  s.Hex("#07261D"),
 }
 
 var lightPalette = Palette{
-	Surface:   ui.Hex("#F6F8FB"),
-	Raised:    ui.Hex("#E6EBF2"),
-	OnSurface: ui.Hex("#142033"),
-	Accent:    ui.Hex("#8C5A06"),
-	OnAccent:  ui.Hex("#FFFFFF"),
-	Due:       ui.Hex("#C2482B"),
-	Prayed:    ui.Hex("#1E8A6E"),
-	OnPrayed:  ui.Hex("#FFFFFF"),
+	Surface:   s.Hex("#F6F8FB"),
+	Raised:    s.Hex("#E6EBF2"),
+	OnSurface: s.Hex("#142033"),
+	Accent:    s.Hex("#8C5A06"),
+	OnAccent:  s.Hex("#FFFFFF"),
+	Due:       s.Hex("#C2482B"),
+	Prayed:    s.Hex("#1E8A6E"),
+	OnPrayed:  s.Hex("#FFFFFF"),
 }
 
 // skyColors is the sky's colour at each time of the day schedule; the
 // schedule rail blends between them.
-var skyColors = map[string]ui.Color{
-	"Fajr":    ui.Hex("#7B6FD0"),
-	"Sunrise": ui.Hex("#F2A766"),
-	"Dhuhr":   ui.Hex("#4EA3E6"),
-	"Asr":     ui.Hex("#E7B04F"),
-	"Maghrib": ui.Hex("#E0607A"),
-	"Isha":    ui.Hex("#4656A8"),
+var skyColors = map[string]s.Color{
+	"Fajr":    s.Hex("#7B6FD0"),
+	"Sunrise": s.Hex("#F2A766"),
+	"Dhuhr":   s.Hex("#4EA3E6"),
+	"Asr":     s.Hex("#E7B04F"),
+	"Maghrib": s.Hex("#E0607A"),
+	"Isha":    s.Hex("#4656A8"),
 }
 
 // theme turns the palette into a ui.Theme, so the built-in widgets

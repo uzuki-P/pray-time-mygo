@@ -4,6 +4,7 @@ import (
 	"math"
 	"strconv"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/uzuki-P/pray-time-mygo/internal/prayer"
 )
@@ -79,103 +80,114 @@ func cardMotionAt(o outcome, t float64) cardMotion {
 	return m
 }
 
-func (a *app) reminderView(c *ui.Context) {
-	p := a.palette()
-	c.SetTheme(theme(p))
-	everySecond(c)
-	if c.Shortcut(0, ui.KeyEscape) {
+func (a *app) reminderView() {
+	ui.Shortcut(0, ui.KeyEscape, func() {
 		a.dismissReminder()
-	}
-	a.reminderBody(c, p)
+	})
+	a.themed(a.reminderBody)
 }
 
-func (a *app) reminderBody(c *ui.Context, p Palette) {
+func (a *app) reminderBody(p Palette) {
 	// The window is transparent: the card floats in it with room to move.
-	c.Root().Background(ui.Transparent)
-	t := a.reminderPrayer()
-	if t.Name == "" {
-		return
-	}
-	m := restingCard()
-	if a.anim != outcomeNone {
+	c := ui.Current()
+	c.Root().Style(s.Background(s.Transparent))
+	ui.Dynamic(func() {
+		a.reminderChanged.Get()
+		t := a.reminderPrayer()
+		if t.Name == "" {
+			return
+		}
+		if a.anim == outcomeNone {
+			a.reminderCard(p, t, restingCard())
+			return
+		}
 		if a.animStart.IsZero() {
 			a.animStart = c.Now()
 		}
-		elapsed := float64(c.Now().Sub(a.animStart).Microseconds()) / 1000
-		m = cardMotionAt(a.anim, elapsed)
-		if elapsed >= m.end {
-			a.finishAnimation()
-			return
-		}
-		c.AnimationFrame()
-	}
+		motion := ui.NewSignal(cardMotionAt(a.anim, 0))
+		ui.OnFrame(func(f ui.Frame) bool {
+			if a.anim == outcomeNone {
+				return false
+			}
+			elapsed := float64(f.Now.Sub(a.animStart).Microseconds()) / 1000
+			m := cardMotionAt(a.anim, elapsed)
+			if elapsed >= m.end {
+				a.finishAnimation()
+				return false
+			}
+			motion.Set(m)
+			return true
+		})
+		ui.Dynamic(func() { a.reminderCard(p, t, motion.Get()) })
+	})
+}
 
+func (a *app) reminderCard(p Palette, t prayer.Time, m cardMotion) {
 	snooze := "Dismiss"
 	if a.state.SnoozeEnabled() {
 		snooze = "Snooze " + strconv.Itoa(a.state.SnoozeMinutes()) + " min"
 	}
 	sky := skyColors[t.Name]
 
-	ui.Column(c).Fill().Padding(cardInset).AlignItems(ui.Start).Children(func() {
-		wrap := ui.Column(c).Width(cardWidth)
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(cardInset), s.Align(s.Start)).Children(func() {
+		wrap := ui.Column().Style(s.Width(cardWidth))
 		scale := m.bump * (1 - 0.08*m.lift)
-		wrap.Scale(scale, scale).Rotate(3.5*m.droop+2*m.sink).Translate(m.shake, -6*m.lift+22*m.sink)
+		wrap.Style(s.Scale(scale), s.Rotate(3.5*m.droop+2*m.sink), s.Translate(m.shake, -6*m.lift+22*m.sink))
 		if m.droop > 0 {
 			// A sign losing one nail: it swings from its top-left corner.
-			wrap.TransformOrigin(0.04, 0)
+			wrap.Style(s.Origin(0.04, 0))
 		}
-		wrap.Opacity(1 - max(m.lift, m.sink))
+		wrap.Style(ui.LiveOpacity(1 - max(m.lift, m.sink)))
 		wrap.Children(func() {
-			card := ui.Row(c).Radius(cardRadius).Background(p.Surface).Clip().AlignItems(ui.Stretch).
-				Shadow(0, 3, 14, 0, ui.RGBA(0, 0, 0, 0.32))
+			card := ui.Row().Style(s.Radius(cardRadius), s.Background(p.Surface), s.Overflow(s.Clip), s.Align(s.Stretch), s.Shadow(s.BoxShadow{X: 0, Y: 3, Blur: 14, Spread: 0, Color: s.RGBA(0, 0, 0, 0.32)}))
 			card.Children(func() {
-				ui.Box(c).Width(4).Background(greyed(sky, m.grey))
-				ui.Column(c).Grow(1).Padding(12, 14, 14, 14).Children(func() {
-					ui.Row(c).AlignItems(ui.Center).Children(func() {
-						display(c, t.Name, 24, 700).TextColor(p.OnSurface).Grow(1)
-						display(c, prayer.ArabicNames[t.Name], 17, 500).TextColor(p.Muted())
+				ui.Box().Style(s.Width(4), s.Background(greyed(sky, m.grey)))
+				ui.Column().Style(s.Grow(1), s.Padding(12, 14, 14, 14)).Children(func() {
+					ui.Row().Style(s.Align(s.Center)).Children(func() {
+						display(t.Name, 24, 700).Style(s.TextColor(p.OnSurface), s.Grow(1))
+						display(prayer.ArabicNames[t.Name], 17, 500).Style(s.TextColor(p.Muted()))
 					})
 					if m.snoozed {
-						figures(c, a.snoozedLabel(), 12, 400).TextColor(p.Muted()).Opacity(m.snoozedFade)
+						figures(a.snoozedLabel(), 12, 400).Style(s.TextColor(p.Muted()), s.Opacity(m.snoozedFade))
 					} else {
-						figures(c, prayer.DueDetail(t, a.sched.Now()), 12, 400).TextColor(p.Muted())
+						ui.Text(func() string { return prayer.DueDetail(t, a.clock.Get()) }).Style(s.FontSize(12), s.FontWeight(400), s.FontFeatures(tabularNums)).Style(s.TextColor(p.Muted()))
 					}
-					ui.Box(c).Height(12)
-					ui.Row(c).Gap(8).Children(func() {
-						prayed := pill(c, "Mark as prayed", greyed(p.Prayed, m.grey), p.OnPrayed, true, m.prayedPress)
-						if prayed.Clicked() {
+					ui.Box().Style(s.Height(12))
+					ui.Row().Style(s.Gap(8)).Children(func() {
+						prayed := pill("Mark as prayed", greyed(p.Prayed, m.grey), p.OnPrayed, true, m.prayedPress)
+						prayed.OnClick(func() {
 							b, cb := prayed.Bounds(), card.Bounds()
 							a.burst = [2]float32{b.X + b.W/2 - cb.X, b.Y + b.H/2 - cb.Y}
 							a.prayedFromReminder()
-						}
-						if pill(c, snooze, p.Raised, p.OnSurface, false, m.snoozePress).Clicked() {
+						})
+						pill(snooze, p.Raised, p.OnSurface, false, m.snoozePress).OnClick(func() {
 							a.dismissReminder()
-						}
+						})
 					})
 				})
 				if m.grey > 0 {
-					ui.Box(c).Absolute().Fill().Background(p.Surface.Alpha(0.25 * m.grey))
+					ui.Box().Style(s.Position(s.Absolute), s.Width(s.Fill), s.Height(s.Fill), s.Background(p.Surface.Alpha(0.25*m.grey)))
 				}
 				if m.flood > 0 {
 					burst, flood := a.burst, m.flood
-					ui.Box(c).Absolute().Fill().Draw(func(pt *ui.Painter, r ui.Rect) {
+					ui.Box().Style(s.Position(s.Absolute), s.Width(s.Fill), s.Height(s.Fill)).Draw(func(pt *ui.Painter, r ui.Rect) {
 						rad := float32(math.Hypot(float64(r.W), float64(r.H))) * flood
 						x, y := r.X+burst[0], r.Y+burst[1]
 						pt.Fill(ui.Rect{X: x - rad, Y: y - rad, W: rad * 2, H: rad * 2}, p.Prayed, rad)
 					})
 					progress := m.check
-					ui.Column(c).Absolute().Fill().Center().Gap(2).Opacity(max(progress, 0.001)).Children(func() {
-						ui.Box(c).Size(40, 40).Draw(func(pt *ui.Painter, r ui.Rect) {
+					ui.Column().Style(s.Position(s.Absolute), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(2), s.Opacity(max(progress, 0.001))).Children(func() {
+						ui.Box().Style(s.Width(40), s.Height(40)).Draw(func(pt *ui.Painter, r ui.Rect) {
 							strokeCheck(pt, r.X, r.Y, 40, 3.5, progress, p.OnPrayed)
 						})
-						display(c, t.Name+" marked as prayed", 16, 700).TextColor(p.OnPrayed)
+						display(t.Name+" marked as prayed", 16, 700).Style(s.TextColor(p.OnPrayed))
 					})
 				}
 			})
 			if m.confetti > 0 && m.confetti < 1 {
-				colors := []ui.Color{p.Accent, ui.RGB(255, 255, 255), sky, p.Due}
+				colors := []s.Color{p.Accent, s.RGB(255, 255, 255), sky, p.Due}
 				burst, progress := a.burst, m.confetti
-				ui.Box(c).Absolute().Fill().Draw(func(pt *ui.Painter, r ui.Rect) {
+				ui.Box().Style(s.Position(s.Absolute), s.Width(s.Fill), s.Height(s.Fill)).Draw(func(pt *ui.Painter, r ui.Rect) {
 					drawConfetti(pt, progress, r.X+burst[0], r.Y+burst[1], colors)
 				})
 			}
@@ -184,19 +196,18 @@ func (a *app) reminderBody(c *ui.Context, p Palette) {
 }
 
 // pill is the reminder's rounded button, pressed in by scale.
-func pill(c *ui.Context, label string, bg, fg ui.Color, check bool, scale float32) ui.Element {
-	b := ui.Row(c).Padding(7, 12).Radius(10).Background(bg).Gap(6).AlignItems(ui.Center).
-		Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Label(label)
+func pill(label string, bg, fg s.Color, check bool, scale float32) ui.Element {
+	b := ui.Row().Style(s.Padding(7, 12), s.Radius(10), s.Background(bg), s.Gap(6), s.Align(s.Center), s.Cursor(s.CursorPointer)).Role(ui.RoleButton).Focusable().Label(label)
 	if scale != 1 {
-		b.Scale(scale, scale)
+		b.Style(s.Scale(scale))
 	}
 	b.Children(func() {
 		if check {
-			ui.Box(c).Size(14, 14).Draw(func(pt *ui.Painter, r ui.Rect) {
+			ui.Box().Style(s.Width(14), s.Height(14)).Draw(func(pt *ui.Painter, r ui.Rect) {
 				strokeCheck(pt, r.X, r.Y, 14, 2, 1, fg)
 			})
 		}
-		body(c, label, 12, 600).TextColor(fg)
+		body(label, 12, 600).Style(s.TextColor(fg))
 	})
 	return b
 }
@@ -205,7 +216,7 @@ const confettiPieces = 22
 
 // drawConfetti bursts the pieces out from x, y as t goes 0 to 1: each flies
 // its own way, slows down, falls a little, shrinks, and fades at the end.
-func drawConfetti(pt *ui.Painter, t, x, y float32, colors []ui.Color) {
+func drawConfetti(pt *ui.Painter, t, x, y float32, colors []s.Color) {
 	travel := 1 - (1-t)*(1-t)
 	alpha := float32(1)
 	if t >= 0.6 {

@@ -3,6 +3,7 @@ package main
 import (
 	"math"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -91,12 +92,12 @@ func keyframes(t, start float64, frames []keyframe) float32 {
 
 // greyed mixes a colour towards its own grey, as the Kotlin app's
 // saturation blend took the colour out of the snoozed card.
-func greyed(c ui.Color, amount float32) ui.Color {
+func greyed(c style.Color, amount float32) style.Color {
 	if amount <= 0 {
 		return c
 	}
 	l := uint8(0.299*float32(c.R) + 0.587*float32(c.G) + 0.114*float32(c.B))
-	g := ui.RGB(l, l, l)
+	g := style.RGB(l, l, l)
 	g.A = c.A
 	return c.Mix(g, amount)
 }
@@ -112,7 +113,7 @@ func checkPoints(x, y, size float32) [3][2]float32 {
 }
 
 // strokeCheck draws the check mark up to progress (0 to 1) of its length.
-func strokeCheck(pt *ui.Painter, x, y, size, width, progress float32, c ui.Color) {
+func strokeCheck(pt *ui.Painter, x, y, size, width, progress float32, c style.Color) {
 	if progress <= 0 {
 		return
 	}
