@@ -81,8 +81,9 @@ The version is `<major.minor from mygo.json>.<commit count>` (`scripts/version`)
 cross-compiles without cgo. It tests, then builds the Windows installer and the
 Linux tarball:
 
-- **Pushes to main:** upload the builds as artifacts. `ci-fetch.timer` downloads
-  them into `_apk/` and shares them through Gokapi.
+- **Pushes to main:** upload the Windows installer as an artifact.
+  `ci-fetch.timer` downloads it into `_apk/` and shares it through Gokapi. The
+  Linux build is only checked, not uploaded.
 - **`v*` tags:** publish a GitHub release with the installer, tarball,
   `install.sh`, `.deb` and `.rpm`.
 
