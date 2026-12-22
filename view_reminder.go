@@ -4,6 +4,7 @@ import (
 	"math"
 	"strconv"
 
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/uzuki-P/pray-time-mygo/internal/prayer"
@@ -140,6 +141,7 @@ func (a *app) reminderCard(p Palette, t prayer.Time, m cardMotion) {
 		wrap.Style(ui.LiveOpacity(1 - max(m.lift, m.sink)))
 		wrap.Children(func() {
 			card := ui.Row().Style(s.Radius(cardRadius), s.Background(p.Surface), s.Overflow(s.Clip), s.Align(s.Stretch), s.Shadow(s.BoxShadow{X: 0, Y: 3, Blur: 14, Spread: 0, Color: s.RGBA(0, 0, 0, 0.32)}))
+			card.Draw(func(_ *ui.Painter, r ui.Rect) { a.cardLaidOut(r) })
 			card.Children(func() {
 				ui.Box().Style(s.Width(4), s.Background(greyed(sky, m.grey)))
 				ui.Column().Style(s.Grow(1), s.Padding(12, 14, 14, 14)).Children(func() {
@@ -193,6 +195,26 @@ func (a *app) reminderCard(p Palette, t prayer.Time, m cardMotion) {
 			}
 		})
 	})
+}
+
+// cardLaidOut has the reminder's window take the mouse on the card only:
+// the window is larger, for the card's shadow and motion, and clicks there
+// go to what is behind it. The card's height depends on its text, so the
+// region is the box the card was laid out in.
+func (a *app) cardLaidOut(r ui.Rect) {
+	x, y := int(math.Floor(float64(r.X))), int(math.Floor(float64(r.Y)))
+	region := mygo.Rectangle{
+		X: x, Y: y,
+		Width:  int(math.Ceil(float64(r.X+r.W))) - x,
+		Height: int(math.Ceil(float64(r.Y+r.H))) - y,
+	}
+	if region == a.cardRegion {
+		return
+	}
+	a.cardRegion = region
+	if w := a.reminderWin; w != nil {
+		w.SetInputRegion([]mygo.Rectangle{region})
+	}
 }
 
 // pill is the reminder's rounded button, pressed in by scale.

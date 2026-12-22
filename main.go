@@ -62,6 +62,7 @@ type app struct {
 	trayMenu     *mygo.Menu
 	popup        *mygo.Window
 	reminderWin  *mygo.Window
+	cardRegion   mygo.Rectangle // the part of reminderWin that takes the mouse
 	settingsWin  *mygo.Window
 	quitting     bool
 	noTray       bool
@@ -236,6 +237,7 @@ func (a *app) buildWindows() {
 	// transparent window, so the card can move about in it.
 	reminder := panelOptions("Pray Time reminder", reminderWidth, reminderHeight, a.reminderView)
 	reminder.Transparent, reminder.DisableShadow, reminder.CornerRadius = true, true, 0
+	a.cardRegion = mygo.Rectangle{}
 	a.reminderWin = mygo.NewWindow(reminder)
 	// Settings is an ordinary window (in the taskbar, not kept above, not
 	// hidden on blur), so its drop-downs and other apps can take the focus.

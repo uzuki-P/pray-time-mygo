@@ -122,6 +122,34 @@ func dueReminder(t *testing.T) (*app, prayer.Time) {
 	return a, due
 }
 
+func TestReminderTakesTheMouseOnTheCardOnly(t *testing.T) {
+	a, _ := dueReminder(t)
+	tt := ui.NewTester(view(a, darkPalette, a.reminderBody), reminderWidth, reminderHeight)
+	tt.Image()
+	got := a.cardRegion
+	if got.X != cardInset || got.Y != cardInset || got.Width != cardWidth {
+		t.Fatalf("region %+v is not at the card", got)
+	}
+	button, ok := tt.Find("Mark as prayed")
+	if !ok {
+		t.Fatal("no button")
+	}
+	// The card ends its 14 DIP padding below the buttons; the window does not.
+	below := float32(got.Y+got.Height) - (button.Y + button.H)
+	if below < 0 || below > 24 || got.Y+got.Height > reminderHeight-cardInset {
+		t.Fatalf("region %+v does not end at the card, buttons at %+v", got, button)
+	}
+	// The card's motion leaves the region alone.
+	if err := tt.Click("Snooze 10 min"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(600 * time.Millisecond)
+	tt.Image()
+	if a.cardRegion != got {
+		t.Fatalf("region moved to %+v from %+v", a.cardRegion, got)
+	}
+}
+
 func TestReminderMarkAsPrayedPlaysThenMarks(t *testing.T) {
 	a, due := dueReminder(t)
 	tt := ui.NewTester(view(a, darkPalette, a.reminderBody), reminderWidth, reminderHeight)
